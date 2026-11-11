@@ -1,0 +1,52 @@
+{
+    "name": "zahlenbaendiger",
+    "description": "Binär-Reaktionsspiel für den Calliope mini 3 mit GameKit: vier Bits umschalten, das passende Datenpaket treffen und den Kern schützen.",
+    "license": "MIT",
+    "dependencies": {
+        "device": "*",
+        "settings": "*",
+        "hw---n3": "*"
+    },
+    "files": [
+        "spielwerte.ts",
+        "kern-werte.ts",
+        "kern-zufall.ts",
+        "kern-eingabe.ts",
+        "kern-texte.ts",
+        "kern-speicher.ts",
+        "kern-ton.ts",
+        "kern-anzeige.ts",
+        "kern-tutorial.ts",
+        "kern-ablauf.ts",
+        "texte.ts",
+        "werte.ts",
+        "grafik.ts",
+        "klang.ts",
+        "spielstand.ts",
+        "wellen.ts",
+        "regeln.ts",
+        "spiel.ts",
+        "leiste.ts",
+        "kino.ts",
+        "seiten.ts",
+        "tutorial.ts",
+        "main.ts",
+        "README.md"
+    ],
+    "testFiles": [],
+    "targetVersions": {
+        "branch": "master",
+        "tag": "v4.2.1",
+        "target": "4.2.1",
+        "pxt": "13.2.1"
+    },
+    "preferredEditor": "tsprj",
+    "screenSize": {
+        "width": 160,
+        "height": 120
+    },
+    "palette": [
+        "#000000", "#ffffff", "#35e07a", "#148a46", "#f5e04b", "#0f2a1c", "#7df0a8", "#ff3b4a",
+        "#9aa3b5", "#4a5570", "#06160e", "#0d3321", "#9dffc8", "#b8ff5c", "#2a1440", "#06080f"
+    ]
+}
