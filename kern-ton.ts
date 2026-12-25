@@ -36,8 +36,54 @@ namespace Ton {
     // Hält jeden laufenden Klang des Mischers an. Das ist der Befehl, den music.stopAllSounds() im Inneren benutzt.
     // Die Vorlage spielt keine Melodien oder Lieder ab, darum reicht er. stopAllSounds selbst brächte den ganzen
     // Liedspieler ins Programm (gemessen: 14 736 Bytes).
+    // Auf dem Calliope mini darf ihn nur die Notbremse in anMischer benutzen: Gleich nach dem Anhalten hat der Mischer
+    // nichts zu spielen und gibt der Tonausgabe einen leeren Block. Dann kann sie bis zum nächsten Neustart stehen
+    // bleiben. Jeder weitere Klang bliebe im Speicher, bis er voll ist und das Spiel abstürzt.
     //% shim=music::stopPlaying
     function stoppeMischer(): void { }
+
+    // Bericht über den Speicher: wie oft aufgeräumt wurde (Byte 0), Größe (Byte 8), freie Bytes (Byte 12).
+    // Im Simulator gibt es keinen Bericht (null).
+    //% shim=pxt::getGCStats
+    function speicherBericht(): Buffer { return null }
+
+    const laufendeKlaenge: Buffer[] = []        // Klänge beim Mischer, die vielleicht noch laufen
+    const klangEnde: number[] = []              // Zeitpunkt, an dem jeder davon vorbei ist
+    let letzteBremse = 0                        // Aufräum-Zähler bei der letzten Notbremse (0: noch keine)
+
+    // Gibt dem Mischer einen Puffer. Der Mischer liest ihn, während der Klang läuft, und schneideAb() schreibt hinein:
+    // Übergib nie einen Puffer, der noch einmal gebraucht wird. Notbremse: Ist weniger als ein Achtel des Speichers
+    // frei, hält sie den Mischer an (höchstens einmal je Aufräumen).
+    function anMischer(b: Buffer): void {
+        const jetzt = control.millis()
+        for (let i = laufendeKlaenge.length - 1; i >= 0; i--)
+            if (klangEnde[i] <= jetzt) { laufendeKlaenge.removeAt(i); klangEnde.removeAt(i) }
+        const m = speicherBericht()
+        if (m && m.getNumber(NumberFormat.UInt32LE, 12) * 8 < m.getNumber(NumberFormat.UInt32LE, 8)) {
+            const lauf = m.getNumber(NumberFormat.UInt32LE, 0)
+            if (lauf != letzteBremse) { letzteBremse = lauf; stoppeMischer() }
+        }
+        let ms = 50
+        for (let o = 0; o < b.length; o += 12) ms += b.getNumber(NumberFormat.UInt16LE, o + 4)
+        laufendeKlaenge.push(b)
+        klangEnde.push(jetzt + ms)
+        music.playInstructions(0, b)
+    }
+
+    // Macht jeden laufenden Klang stumm, ohne den Mischer anzuhalten: Welle 0 ist Stille, mit 1 ms sind die späteren
+    // Schritte gleich vorbei. Der Simulator spielt aus einer Kopie des Puffers. Dort (kein Speicherbericht) wird
+    // der Mischer deshalb angehalten.
+    function schneideAb(): void {
+        if (!speicherBericht()) stoppeMischer()
+        while (laufendeKlaenge.length) {
+            const b = laufendeKlaenge.pop()
+            klangEnde.pop()
+            for (let o = 0; o < b.length; o += 12) {
+                b.setNumber(NumberFormat.UInt8LE, o, 0)
+                b.setNumber(NumberFormat.UInt16LE, o + 4, 1)
+            }
+        }
+    }
 
     // ---- Lautstärke ----
     // Eine Raste ist eine Einstellung des Lautstärkereglers im Pausenmenü (0 bis 4).
@@ -146,15 +192,15 @@ namespace Ton {
     }
 
     // Spielt einen Effekt, wenn sein Vorrang mindestens so groß ist wie der des laufenden oder der laufende vorbei ist.
-    // Nur ein Ton zugleich: Ein laufender Effekt wird vorher angehalten. Während der Intro-Musik werden Effekte nur
-    // dazugemischt, damit die Musik nicht abbricht.
+    // Nur ein Ton zugleich: Ein laufender Effekt wird vorher stumm gemacht (schneideAb). Während der Intro-Musik werden
+    // Effekte nur dazugemischt, damit die Musik nicht abbricht.
     export function spiele(nummer: number): void {
         if (rastenNummer == 0 || nummer < 0 || nummer >= effektPuffer.length || !effektPuffer[nummer]) return
         const jetzt = control.millis()
         const belegt = jetzt < belegtBis
         if (belegt && effektVorrang[nummer] < belegtVorrang) return
-        if (belegt && !musikLaeuft) stoppeMischer()
-        music.playInstructions(0, effektPuffer[nummer])
+        if (belegt && !musikLaeuft) schneideAb()
+        anMischer(effektPuffer[nummer].slice(0))
         belegtBis = jetzt + effektDauer[nummer]
         belegtVorrang = effektVorrang[nummer]
     }
@@ -251,21 +297,21 @@ namespace Ton {
             const o = naechsteNote * NOTE_BYTES
             const zeitpunkt = musik.getNumber(NumberFormat.UInt16LE, o)
             if (zeitpunkt > t) break
-            if (t - zeitpunkt <= Kern.MUSIK_ZU_SPAET_MS) music.playInstructions(0, notenPuffer(o, spitze))
+            if (t - zeitpunkt <= Kern.MUSIK_ZU_SPAET_MS) anMischer(notenPuffer(o, spitze))
             naechsteNote++
         }
     }
 
     export function musikNoten(): number { return notenAnzahl }
 
-    // Hält alle Klänge an und beendet die Musik (gibt ihren Puffer frei).
+    // Macht alle Klänge stumm und beendet die Musik (gibt ihren Puffer frei).
     export function stoppeAlles(): void {
         musikLaeuft = false
         musik = null
         notenAnzahl = 0
         naechsteNote = 0
         belegtBis = 0
-        stoppeMischer()
+        schneideAb()
     }
 
     // ---- Erkennungsmelodien (je ein Puffer; jeder Effekt schneidet sie ab) ----
@@ -289,7 +335,7 @@ namespace Ton {
         schreibe(b, n++, SINUS, C7, 40, halten, 0, C7)
         schreibe(b, n++, RECHTECK, G6, 60, 0, 0, G6)
         schreibe(b, n++, RECHTECK, G6, 120, Math.idiv(spitze * 4, 5), 0, G6)
-        music.playInstructions(0, b.slice(0, n * 12))
+        anMischer(b.slice(0, n * 12))
         belegtBis = control.millis() + 1020
         belegtVorrang = 0
     }
@@ -298,7 +344,7 @@ namespace Ton {
     // Ohne Angabe: eine neutrale aufsteigende Figur. Jedes Spiel gibt besser sein eigenes Motiv mit.
     export function titelMotiv(tonhoehen?: number[], taktMs?: number): void {
         if (musikLaeuft) { musikLaeuft = false; musik = null }
-        stoppeMischer()
+        schneideAb()
         if (rastenNummer == 0) return
         if (!tonhoehen || tonhoehen.length == 0) tonhoehen = [C6, E6, G6, 0, E6, G6, C7]
         const takt = taktMs && taktMs >= 120 ? taktMs : 600
@@ -314,7 +360,7 @@ namespace Ton {
             schreibe(b, n++, SINUS, hz || E6, (letzte ? takt + 200 : takt) - 55, v, halten, hz || E6)
             schreibe(b, n++, SINUS, hz || E6, 40, halten, 0, hz || E6)
         }
-        music.playInstructions(0, b)
+        anMischer(b)
         belegtBis = control.millis() + takt * tonhoehen.length + 200
         belegtVorrang = 0
     }

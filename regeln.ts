@@ -621,7 +621,7 @@ namespace Regeln {
         // nur, wenn ein Ziel zu sehen ist
         if (fensterN > 0 && fensterHalt == 0 && (firewallAn || sichtbarAnzahl() > 0)) {
             fensterRest += ms * tempoProzent
-            const d = (fensterRest / 100) | 0
+            const d = Math.idiv(fensterRest, 100)
             fensterRest -= d * 100; fensterN -= d
             if (fensterN <= 0) { fensterN = 0; komboN = 0; stufeN = 0 } // ohne Ton
         }
@@ -643,7 +643,7 @@ namespace Regeln {
         }
         // Pakete sinken (gehaltene bleiben bei ihrem Halt-y stehen und blinken in der Warnzone weiter)
         const sichtbarQ = sichtbarY * Q, warnzoneQ = warnzoneY * Q,
-            kerntrefferQ = kerntrefferY * Q, weg10 = ms * tempoProzent / 10
+            kerntrefferQ = kerntrefferY * Q, weg10 = Math.idiv(ms * tempoProzent, 10)
         for (let i = 0; i < N; i++) {
             const t = pArt[i]
             if (t == Paket.Keins) continue
@@ -669,7 +669,7 @@ namespace Regeln {
         }
         // die Firewall sinkt; alle 4 s eine Sonde (die Uhr läuft mit demselben Tempo wie das Sinken)
         if (firewallAn) {
-            firewallYq += (firewallTempo10 * weg10 / 10) | 0
+            firewallYq += Math.idiv(firewallTempo10 * weg10, 10)
             if (firewallYq >= kerntrefferQ) {
                 melde(EV_FIREWALL_UNTEN, 0, 0, 0)
                 mischeSteine()
@@ -785,14 +785,17 @@ namespace Regeln {
     export function paketWert(i: number): number { return pWert[i] }
     export function paketWert2(i: number): number { return pWert2[i] }
     export function paketSpur(i: number): number { return pSpur[i] }
-    export function paketY(i: number): number { return Math.floor(pYq[i] / Q) }         // Pixel
+    // Pixel, abgerundet (auch über dem Bild, wo y negativ ist). Math.idiv bleibt eine ganze Zahl; a / b würde für jedes
+    // Paket in jedem Bild eine neue Zahl in den Speicher legen
+    function inPx(q: number): number { return Math.idiv(q + 100 * Q, Q) - 100 }
+    export function paketY(i: number): number { return inPx(pYq[i]) }
     export function paketTreffer(i: number): number { return pTreffer[i] }
     export function paketWarnt(i: number): boolean { return (pMerker[i] & M_WARNZONE) != 0 }
     export function paketDa(i: number): boolean { return pArt[i] != Paket.Keins }
     // Sonde der Firewall
     export function istSonde(i: number): boolean { return (pMerker[i] & M_SONDE) != 0 }
     export function firewallAktiv(): boolean { return firewallAn }
-    export function firewallY(): number { return Math.floor(firewallYq / Q) }
+    export function firewallY(): number { return inPx(firewallYq) }
     export function steinAnzahl(): number { return steinN }
     export function aktuelleSchicht(): number { return schichtN }
     export function steinSteht(i: number): boolean { return sSteht[i] != 0 }
